@@ -87,7 +87,8 @@ It has no authentication, so keep it on localhost.
 
 | Tool | Purpose |
 |---|---|
-| `search_datasets` | Filters + free text → total, per-filter counts with reproducible query URLs; up to 2000 matches (`BIL_STATS_LIMIT`) also breakdowns (species, technique, consortium, contributor, specimen sex) and the 20 newest as brief rows. Above that, counts only and `next_steps` for the agent to offer (narrow, or `fetch_all`) |
+| `search_datasets` | Filters + free text → total, per-filter counts with reproducible query URLs; up to 2000 matches (`BIL_STATS_LIMIT`) also breakdowns (species, technique, consortium, contributor, specimen sex) and the 20 newest as brief rows. Above that, counts only, `partial=true`, and `next_steps` for the agent to offer (narrow, or `fetch_all`). Every search also saves its full result to a JSON file (`result_id`, `result_file`) |
+| `read_result` | Pages through a saved result: all bildids (2000 per call), a brief row per dataset (100 per call), or breakdowns with every value |
 | `get_dataset` | Full record by bildid or DOI, optionally only some sections |
 | `get_dataset_summaries` | Summaries for up to 200 ids, or one page of a search (newest first, `limit`/`offset`, `detail="brief"`) |
 | `count_by_field` | Value counts of one field over a search or id list ("which techniques?") |
@@ -127,6 +128,8 @@ All optional, set through the `env` block of your client config:
 | `BIL_CACHE_TTL` | `3600` | seconds; metadata changes rarely |
 | `BIL_RETRIEVE_BATCH` | `200` | ids per POST /retrieve |
 | `BIL_MAX_CONCURRENCY` | `4` | parallel HTTP calls (be polite to BIL) |
+| `BIL_RESULTS_DIR` | `~/.cache/bil-mcp/results` | where each search saves its full result (one JSON file per search) |
+| `BIL_RESULTS_TTL_DAYS` | `7` | saved results older than this are deleted when the next one is saved |
 
 ## Development
 

@@ -36,7 +36,9 @@ from .client import BILAPIError, BILClient
 from .config import Settings
 from .fields import FIELDS, UnknownFieldError
 from .files import list_files
-from .models import AccessInfo, FieldCounts, FileListing, RelatedResult, SearchResult, SummaryPage, https_url_for, summarize
+from .models import (AccessInfo, FieldCounts, FileListing, RelatedResult, ResultPage, SearchResult, SummaryPage,
+                     https_url_for, summarize)
+from .results import ResultStore, read_page
 from .search import SearchError, count_by_field, dataset_summaries, related_datasets, search
 from .audit import LogToolCalls
 from .strict import RejectUnknownArguments
@@ -51,6 +53,7 @@ log = logging.getLogger("bil_mcp")
 class AppState:
     client: BILClient
     taxonomy: Taxonomy
+    store: ResultStore
     update_notice: str | None = None   # set once at startup; None if up to date or unknown
     notice_sent: bool = False
 
@@ -72,7 +75,8 @@ async def lifespan(_server: MCPServer) -> AsyncIterator[AppState]:
         notice = await update_notice(client.http)
         if notice:
             log.warning(notice)
-        yield AppState(client=client, taxonomy=tax, update_notice=notice)
+        store = ResultStore.from_settings(client.s)
+        yield AppState(client=client, taxonomy=tax, store=store, update_notice=notice)
     finally:
         await client.aclose()
 
@@ -117,6 +121,10 @@ How to work well with these tools:
   Up to {STATS_LIMIT} matches it also reads every matching record and returns
   breakdowns (species, technique, consortium, contributor, specimen sex) and brief rows for the
   20 newest datasets (all of them when there are 20 or fewer). Above the limit it returns counts only.
+- Every search saves its full result (all bildids, a brief row per dataset, every breakdown value)
+  to a JSON file: result_file in the reply, readable with read_result(result_id). Don't read it for
+  overview questions; read it when the user needs the complete list or you must hand over ids.
+  A result above the limit is partial=true: ids only, and with a sex filter an upper bound.
 - Each result has next_steps: offer those choices to the user. When a choice costs waiting time
   (fetch_all), let the user decide, and pass on what the step says about speed and caching.
 - Records read by any tool stay cached in this server (1 hour by default), so follow-up searches
@@ -180,6 +188,10 @@ def _tax(ctx: Context) -> Taxonomy:
     return ctx.request_context.lifespan_context.taxonomy
 
 
+def _store(ctx: Context) -> ResultStore:
+    return ctx.request_context.lifespan_context.store
+
+
 def _tool_error(e: Exception) -> ToolError:
     if isinstance(e, (SearchError, UnknownFieldError, ValueError)):
         return ToolError(str(e))
@@ -221,10 +233,14 @@ async def search_datasets(
     Always returns the total and per-filter match counts with reproducible API URLs.
     Up to {stats_limit} matches it also returns breakdowns of all matches (species, technique,
     consortium, contributor, specimen sex) and brief rows for the 20 newest.
-    Above that it returns counts only; next_steps says what to ask the user.
+    Above that it returns counts only and partial=true; next_steps says what to ask the user.
+
+    Everything the search found (all bildids, a row per dataset, every breakdown value) is saved
+    to result_file. Read it, or call read_result with result_id, only when the user needs the
+    complete list or you must hand over the ids.
     """
     try:
-        return await search(_client(ctx), filters, text, text_mode, fetch_all, _tax(ctx))
+        return await search(_client(ctx), filters, text, text_mode, fetch_all, _tax(ctx), _store(ctx))
     except Exception as e:
         raise _tool_error(e) from e
 
@@ -400,6 +416,27 @@ async def get_group_doi(
         "related_identifiers": attrs.get("relatedIdentifiers") or [],
         "bil_relations": (doc.get("public") or {}).get("relatedmap") or [],
     }
+
+
+@bil_tool()
+def read_result(
+    ctx: Context,
+    result_id: Annotated[str, Field(description="result_id from a search_datasets reply")],
+    part: Annotated[Literal["bildids", "datasets", "breakdowns"], Field(
+        description="bildids: the ids (up to 2000 per call); datasets: a brief row per dataset, newest first "
+                    "(up to 100 per call); breakdowns: every value of each breakdown")] = "bildids",
+    offset: Annotated[int, Field(ge=0, description="Items to skip, for the next page")] = 0,
+    limit: Annotated[int | None, Field(ge=1, description="Items to return (default and maximum per part)")] = None,
+) -> ResultPage:
+    """Read a saved search result: the full id list, all rows, or full breakdowns.
+
+    Use it only when the user's question needs more than the search reply, e.g. the complete
+    list of datasets. If the result is partial, say so to the user (see partial_reason).
+    """
+    try:
+        return read_page(_store(ctx).load(result_id), part, offset, limit)
+    except Exception as e:
+        raise _tool_error(e) from e
 
 
 @bil_tool()

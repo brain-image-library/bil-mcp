@@ -29,7 +29,7 @@ def connect(fake, monkeypatch):
 
 EXPECTED_TOOLS = {
     "search_datasets", "get_dataset", "get_dataset_summaries", "count_by_field", "find_related_datasets",
-    "get_access_info", "list_dataset_files", "get_group_doi", "list_fields",
+    "get_access_info", "list_dataset_files", "get_group_doi", "list_fields", "read_result",
 }
 
 
@@ -156,3 +156,14 @@ async def test_match_is_no_longer_an_argument(connect):
         tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
         assert "match" not in tools["search_datasets"].input_schema["properties"]
         assert "match" not in tools["get_dataset_summaries"].input_schema["properties"]
+
+
+async def test_search_result_can_be_read_back(connect):
+    async with connect() as mcp_client:
+        r = await mcp_client.call_tool("search_datasets", {"filters": {"technique": "MERFISH"}})
+        rid = r.structured_content["result_id"]
+        page = await mcp_client.call_tool("read_result", {"result_id": rid})
+        assert not page.is_error
+        assert page.structured_content["total"] == r.structured_content["total"]
+        bad = await mcp_client.call_tool("read_result", {"result_id": "../x"})
+        assert bad.is_error and "not a result id" in bad.content[0].text

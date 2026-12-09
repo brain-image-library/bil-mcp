@@ -62,6 +62,7 @@ from .models import (
     sex_mix,
     summarize,
 )
+from .results import ResultStore
 from .taxonomy import Taxonomy
 
 FilterValue = Union[str, list[str]]
@@ -284,6 +285,48 @@ def _breakdown(recs: dict[str, dict], ids: list[str], f: Field, tax: Taxonomy,
                      top=_buckets(t, top, tax))
 
 
+def _partial_reason(total: int, limit: int, exact: list[tuple[Field, list[str]]]) -> str:
+    reason = (f"{total} matches is above the automatic limit of {limit}, so the records were not read: "
+              "the saved result has every id that matched BIL's queries, but no dataset rows and no breakdowns.")
+    if exact:
+        reason += (f" {_filter_text(exact)} was NOT checked, so the ids also include datasets that match it only "
+                   "as a substring (sex=Male also matches Female): they are an upper bound, not the answer. "
+                   "search_datasets with fetch_all=true gives the exact list.")
+    return reason
+
+
+def _save_result(store: ResultStore, result: SearchResult, search_args: dict, ids: list[str],
+                 recs: dict[str, dict] | None, tax: Taxonomy) -> SearchResult:
+    """Save everything the search found; point the reply at the file. Returns the updated reply."""
+    full = ([_breakdown(recs, ids, BY_KEY[k], tax, top=10**9) for k in BREAKDOWN_FIELDS]  # every value
+            if recs and ids else [])
+    rows = [brief(i, recs[i]) for i in _newest_first(ids, recs)] if recs else []
+    payload = {
+        "search": search_args,
+        "partial": result.partial,
+        "partial_reason": result.notes[0] if result.partial else None,
+        "total": result.total,
+        "filters": [f.model_dump() for f in result.filters],
+        "species_report": result.species_report,
+        "notes": result.notes[1:] if result.partial else result.notes,
+        "specimen_sex_mix": result.specimen_sex_mix,
+        "breakdowns": [b.model_dump() for b in full],
+        "viewer_url_template": result.viewer_url_template,
+        "bildids": sorted(ids),
+        "datasets": [r.model_dump() for r in rows],
+    }
+    result_id, path = store.save(payload)
+    if result.partial:
+        where = f"PARTIAL result saved as {result_id} ({path}): {len(ids)} bildids, no rows or breakdowns."
+    else:
+        where = (f"Everything this search found is saved as {result_id} ({path}): all {len(ids)} bildids, a brief "
+                 "row per dataset (newest first), and breakdowns with every value.")
+    note = (where + " Don't read it to answer overview questions; read the file, or call read_result, only "
+            "when the user needs the complete list, or you must hand over or reuse the ids.")
+    return result.model_copy(update={"result_id": result_id, "result_file": str(path),
+                                     "notes": [*result.notes, note]})
+
+
 async def search(
     client: BILClient,
     filters: dict[str, FilterValue] | None = None,
@@ -291,7 +334,24 @@ async def search(
     text_mode: Literal["all", "any"] = "all",
     fetch_all: bool = False,
     tax: Taxonomy | None = None,
+    store: ResultStore | None = None,
 ) -> SearchResult:
+    """Run a search and build the small reply. With a store, also save the full result to a file."""
+    result, rs = await _search(client, filters, text, text_mode, fetch_all, tax)
+    if store is None:
+        return result
+    args = {"filters": filters, "text": text, "text_mode": text_mode, "fetch_all": fetch_all}
+    return _save_result(store, result, args, rs.ids, rs.records, tax or default_taxonomy())
+
+
+async def _search(
+    client: BILClient,
+    filters: dict[str, FilterValue] | None,
+    text: str | None,
+    text_mode: Literal["all", "any"],
+    fetch_all: bool,
+    tax: Taxonomy | None,
+) -> tuple[SearchResult, ResolvedSet]:
     rs = await resolve_set(client, filters, text, text_mode, fetch_all, tax)
     s = client.s
     total = len(rs.ids)
@@ -312,8 +372,9 @@ async def search(
 
     if rs.records is None:
         est = estimate_fetch_seconds(total, s)
+        reason = _partial_reason(total, s.stats_limit, _exact_filters(rs.norm))
         return SearchResult(
-            **base, records_fetched=False, notes=notes,
+            **base, records_fetched=False, partial=True, notes=[reason, *notes],
             next_steps=[
                 f"{total} matches is more than the automatic limit of {s.stats_limit}, so no records were "
                 "fetched: there are no breakdowns or example datasets yet. Ask the user which they prefer:",
@@ -328,13 +389,13 @@ async def search(
                 "datasets that match only as a substring (sex=Male also counts Female). Tell the user the number "
                 "is an upper bound; (b) gives the exact count."
             ] if _exact_filters(rs.norm) else []),
-        )
+        ), rs
 
     recs = rs.records
     if not total:
         return SearchResult(**base, records_fetched=True, notes=notes, next_steps=[
             "Tell the user which filter emptied the search (see notes) and suggest real values "
-            "(count_by_field on a broader search). Don't silently retry with guessed values."])
+            "(count_by_field on a broader search). Don't silently retry with guessed values."]), rs
 
     mix = Counter(sex_mix(recs[i]) for i in rs.ids)
     breakdowns = [_breakdown(recs, rs.ids, BY_KEY[k], tax or default_taxonomy()) for k in BREAKDOWN_FIELDS]
@@ -356,7 +417,7 @@ async def search(
         **base, records_fetched=True, breakdowns=breakdowns,
         specimen_sex_mix={k: mix[k] for k in SEX_MIX_ORDER if mix[k]},
         datasets=rows, notes=notes, next_steps=next_steps,
-    )
+    ), rs
 
 
 async def dataset_summaries(

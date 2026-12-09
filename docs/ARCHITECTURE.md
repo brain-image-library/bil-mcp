@@ -42,6 +42,7 @@ and tested without a server.
 | D9 | Ids sorted by bildid, rows ordered newest first | BIL returns ids in no stable order; sorting makes results reproducible. Ordering by date needs the records, which D11 now fetches anyway | Paging over bare ids |
 | D11 | Search reads every record up to `stats_limit` (2000, so the automatic wait stays under 5 s) and returns breakdowns + 20 brief rows, never all records | GETs (ids) are cheap; POSTs cost 0.3–1 s per round of 4×200 records. Fetching is fast, but sending records to the model is not: 1000 summaries ≈ 575k chars. So the server reads everything and returns a small result. Above the limit it returns counts and `next_steps`, and the agent asks the user (narrow, or `fetch_all`). Records stay in the cache, so narrowing afterwards needs no POSTs | `limit`/`offset` pages plus up to 500 bare ids (the old design: ~14k chars at `limit=10`, mostly ids) |
 | D12 | `sex` is always matched exactly by the server (against the records, case ignored); every other filter matches as a substring; no `match` option | Substring matching is always wrong for sex ("male" is inside "Female") and right for text fields ("BICAN" finds "Brain Initiative Cell Atlas Network (BICAN)"). Identifiers work as substrings too, since people paste the full id | A `match="exact"` option for all filters: it turned `consortium=BICAN` into 0 datasets without saying why |
+| D13 | Every search saves its full result (all bildids, a brief row per dataset, breakdowns with every value, the queries sent) to a JSON file; the reply carries `result_id` + `result_file`, and `read_result` pages through it. Above the automatic limit the file is marked `partial` with the reason (no rows or breakdowns; with a sex filter the ids are an upper bound) | The reply must stay small (D11), but some questions need the complete list (export, "give me all ids", the benchmark's answer file). The server already holds everything after a search, so writing it costs nothing; the agent reads the file only when the question needs it. Ids are made by the server and checked against a fixed pattern, so `read_result` can never open a path the caller chose. Writing a local file is a cache-like side effect, so the tools stay annotated read-only | Returning all ids in the reply (fills the context); paging through `get_dataset_summaries` (many calls); a separate `export_results` tool (one more call, same data) |
 
 ## BIL API facts the code depends on
 
@@ -86,7 +87,9 @@ every offline test passed. The live test caught it.
    (D12). Above the limit this check can't run, and `next_steps` says the total is an upper bound.
 6. It builds breakdowns of all matches and brief rows for the 20 newest. The species breakdown is
    grouped by organism (via `species_map.yaml`), with each BIL spelling's own count in `spellings`.
-7. It returns a `SearchResult`. The SDK serializes it as `structuredContent`, plus a text copy for
+7. It saves everything it found to `<BIL_RESULTS_DIR>/<result_id>.json` (D13) and adds `result_id`,
+   `result_file` and a note on when to read it.
+8. It returns a `SearchResult`. The SDK serializes it as `structuredContent`, plus a text copy for
    older clients.
 
 ## Where to extend
