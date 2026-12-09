@@ -41,7 +41,7 @@ async def test_sex_is_always_exact(client, fake):
     # 'Male' is a substring of 'Female': BIL returns rut (Female) too; the server drops it.
     r = await search(client, {"sex": "Male"})
     assert any("sex=Male" in c for c in fake.calls)
-    assert "rut" not in ids(r) and r.verified
+    assert "rut" not in ids(r)
     assert r.total == 3  # ace-boo-sag, ace-lot-web, ace-lot-wet
 
 
@@ -128,7 +128,7 @@ async def test_above_limit_returns_counts_and_asks(fake):
         assert "fetch_all=true" in steps and "cached" in steps and "narrowing" in steps
         assert "upper bound" not in steps  # no sex filter here
         sex = await search(c, {"sex": "Male"})
-        assert not sex.records_fetched and not sex.verified
+        assert not sex.records_fetched
         assert any("upper bound" in n for n in sex.next_steps)
         assert any("sex=Male is not checked yet" in n for n in sex.notes)
         with pytest.raises(SearchError, match="fetch_all"):
@@ -294,3 +294,16 @@ def test_every_organism_name_in_a_breakdown_works_as_a_filter():
     tax = default_taxonomy()
     for tid in tax.holdings:
         assert tax.resolve(tax.taxa[tid]["scientific_name"]).organisms == [tid]
+
+
+async def test_unchecked_sex_notes_name_the_value_searched(fake):
+    # No fixed 'sex=Male' example: for Female it would mislead (Female does not also match Male).
+    c = BILClient(Settings(max_retries=0, stats_limit=0), transport=httpx.MockTransport(fake))
+    try:
+        r = await search(c, {"sex": "Female"})
+    finally:
+        await c.aclose()
+    assert r.total > 0 and r.partial
+    text = " ".join(r.notes + r.next_steps)
+    assert "sex=Female" in text and "upper bound" in text
+    assert "Male" not in text.replace("Female", "")

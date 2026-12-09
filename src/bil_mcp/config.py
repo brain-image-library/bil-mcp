@@ -42,6 +42,9 @@ class Settings:
     # 200 records per POST, 4 POSTs at a time, 0.3-1 s per round: 2000 records = 10 POSTs in
     # 3 rounds, measured under 5 s. Tool descriptions read this value (server.STATS_LIMIT).
     stats_limit: int = 2000
+    # Every search saves its full result here (results.py). Empty = ~/.cache/bil-mcp/results.
+    results_dir: str = ""
+    results_ttl_days: float = 7.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -59,4 +62,6 @@ class Settings:
             max_concurrency=_int("BIL_MAX_CONCURRENCY", d.max_concurrency),
             max_retries=_int("BIL_MAX_RETRIES", d.max_retries),
             stats_limit=_int("BIL_STATS_LIMIT", d.stats_limit),
+            results_dir=os.environ.get("BIL_RESULTS_DIR", d.results_dir),
+            results_ttl_days=_float("BIL_RESULTS_TTL_DAYS", d.results_ttl_days),
         )

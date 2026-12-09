@@ -111,3 +111,11 @@ async def client(fake: FakeBIL):
     c = BILClient(Settings(max_retries=0), transport=httpx.MockTransport(fake))
     yield c
     await c.aclose()
+
+
+@pytest.fixture(autouse=True)
+def results_dir(tmp_path, monkeypatch):
+    """Saved search results go to a temporary folder, never the user's ~/.cache."""
+    d = tmp_path / "results"
+    monkeypatch.setattr("bil_mcp.results.default_dir", lambda: d)
+    return d

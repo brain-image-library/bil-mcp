@@ -79,8 +79,6 @@ class Breakdown(BaseModel):
 
 class SearchResult(BaseModel):
     total: int = Field(description="Number of datasets matching ALL filters")
-    verified: bool = Field(description="True if the sex filter was checked against the full records (sex is "
-                                       "matched exactly; other filters as substrings)")
     records_fetched: bool = Field(description="False when total is above the automatic limit: then there are "
                                               "no breakdowns or rows; see next_steps")
     filters: list[FilterStat] = Field(description="Per filter: how many datasets it matches on its own")
@@ -93,8 +91,28 @@ class SearchResult(BaseModel):
     datasets: list[BriefRow] = Field(default=[], description="Newest first. All matches when total <= 20, "
                                                              "otherwise the 20 newest")
     viewer_url_template: str = Field(description="Replace {bildid} to get a dataset's web viewer link")
+    result_id: str | None = Field(default=None, description="Id of the saved full result; pass it to read_result")
+    result_file: str | None = Field(
+        default=None, description="JSON file holding everything this search found: all bildids, a brief row per "
+                                  "dataset, breakdowns with all values, and the queries sent. Read it only when "
+                                  "the user's question needs more than this reply")
+    partial: bool = Field(default=False, description="True when the records were not read (above the automatic "
+                                                     "limit): the saved result has ids but no rows or breakdowns")
     notes: list[str] = []
     next_steps: list[str] = Field(default=[], description="What to offer the user next")
+
+
+class ResultPage(BaseModel):
+    result_id: str
+    part: str = Field(description="Which part of the saved result: bildids, datasets or breakdowns")
+    total: int = Field(description="Items in this part")
+    offset: int
+    returned: int
+    partial: bool
+    partial_reason: str | None = None
+    search: dict[str, Any] = Field(description="The search that produced the result")
+    items: list[Any]
+    notes: list[str] = []
 
 
 class SummaryPage(BaseModel):
