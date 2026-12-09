@@ -123,7 +123,8 @@ How to work well with these tools:
   20 newest datasets (all of them when there are 20 or fewer). Above the limit it returns counts only.
 - Every search saves its full result (all bildids, a brief row per dataset, every breakdown value)
   to a JSON file: result_file in the reply, readable with read_result(result_id). Don't read it for
-  overview questions; read it when the user needs the complete list or you must hand over ids.
+  overview questions; read it when the question needs more than the reply: the complete id list,
+  rows beyond the 20 shown, or breakdown values beyond the top ones.
   A result above the limit is partial=true: ids only, and with a sex filter an upper bound.
 - Each result has next_steps: offer those choices to the user. When a choice costs waiting time
   (fetch_all), let the user decide, and pass on what the step says about speed and caching.
@@ -236,8 +237,9 @@ async def search_datasets(
     Above that it returns counts only and partial=true; next_steps says what to ask the user.
 
     Everything the search found (all bildids, a row per dataset, every breakdown value) is saved
-    to result_file. Read it, or call read_result with result_id, only when the user needs the
-    complete list or you must hand over the ids.
+    to result_file. The reply answers overview questions; read the file, or call read_result,
+    only when the question needs more: the complete id list, rows beyond the 20 shown, or
+    breakdown values beyond the top ones.
     """
     try:
         return await search(_client(ctx), filters, text, text_mode, fetch_all, _tax(ctx), _store(ctx))

@@ -100,3 +100,22 @@ def test_results_dir_from_settings(tmp_path):
     s = Settings(results_dir=str(tmp_path / "x"), results_ttl_days=1)
     st = ResultStore.from_settings(s)
     assert st.dir == tmp_path / "x" and st.ttl_s == 86400
+
+
+async def test_reply_says_when_to_read_each_part(client, store):
+    r = await search(client, {"bildate": "20"}, store=store)
+    note = r.notes[-1]
+    for part in ("part='bildids'", "part='datasets'", "part='breakdowns'"):
+        assert part in note
+
+
+async def test_more_rows_come_from_the_file_not_bil(fake, store, monkeypatch):
+    monkeypatch.setattr("bil_mcp.search.ROWS_SHOWN", 2)
+    c = BILClient(Settings(max_retries=0), transport=httpx.MockTransport(fake))
+    try:
+        r = await search(c, {"bildate": "20"}, store=store)
+    finally:
+        await c.aclose()
+    steps = " ".join(r.next_steps)
+    assert f"read_result(result_id='{r.result_id}', part='datasets', offset=2)" in steps
+    assert "get_dataset_summaries using the same filters" not in steps

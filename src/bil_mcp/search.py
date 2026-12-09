@@ -321,10 +321,20 @@ def _save_result(store: ResultStore, result: SearchResult, search_args: dict, id
     else:
         where = (f"Everything this search found is saved as {result_id} ({path}): all {len(ids)} bildids, a brief "
                  "row per dataset (newest first), and breakdowns with every value.")
-    note = (where + " Don't read it to answer overview questions; read the file, or call read_result, only "
-            "when the user needs the complete list, or you must hand over or reuse the ids.")
+    note = (where + " This reply already answers overview questions; read the file, or call read_result, only "
+            "when the question needs more: part='bildids' when the user needs the complete list, or you must hand "
+            "over or reuse the ids; part='datasets' when the user needs details of more datasets than the rows "
+            "shown here (e.g. a table of all titles, or picking datasets by title or date); part='breakdowns' "
+            "when the user asks about a value beyond the top ones listed, or wants the full distribution.")
+    steps = result.next_steps
+    if not result.partial and len(ids) > ROWS_SHOWN:
+        # The rows are already saved: list more from the file, not with new BIL requests.
+        steps = [(f"datasets lists the {ROWS_SHOWN} newest of {len(ids)}. Offer the user: narrow the search (the "
+                  f"breakdowns show how the matches split), or list more with read_result(result_id="
+                  f"'{result_id}', part='datasets', offset={ROWS_SHOWN}); the rows are already saved.")
+                 if st.startswith(f"datasets lists the {ROWS_SHOWN} newest") else st for st in steps]
     return result.model_copy(update={"result_id": result_id, "result_file": str(path),
-                                     "notes": [*result.notes, note]})
+                                     "notes": [*result.notes, note], "next_steps": steps})
 
 
 async def search(
