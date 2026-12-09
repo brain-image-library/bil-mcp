@@ -294,3 +294,16 @@ def test_every_organism_name_in_a_breakdown_works_as_a_filter():
     tax = default_taxonomy()
     for tid in tax.holdings:
         assert tax.resolve(tax.taxa[tid]["scientific_name"]).organisms == [tid]
+
+
+async def test_unchecked_sex_notes_name_the_value_searched(fake):
+    # No fixed 'sex=Male' example: for Female it would mislead (Female does not also match Male).
+    c = BILClient(Settings(max_retries=0, stats_limit=0), transport=httpx.MockTransport(fake))
+    try:
+        r = await search(c, {"sex": "Female"})
+    finally:
+        await c.aclose()
+    assert r.total > 0 and r.partial
+    text = " ".join(r.notes + r.next_steps)
+    assert "sex=Female" in text and "upper bound" in text
+    assert "Male" not in text.replace("Female", "")

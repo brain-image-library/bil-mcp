@@ -265,7 +265,8 @@ def _filter_text(exact: list[tuple[Field, list[str]]]) -> str:
 
 def _unchecked_note(exact: list[tuple[Field, list[str]]]) -> str:
     return (f"{_filter_text(exact)} is not checked yet: it is matched exactly against the records, which were not "
-            f"read. Until then the total also counts substring matches (sex=Male also counts Female specimens).")
+            f"read. Until then the total counts every dataset BIL matched as a substring, so it may include "
+            f"datasets with no specimen of exactly {_filter_text(exact)}.")
 
 
 def _emptied_note(exact: list[tuple[Field, list[str]]], before: int) -> str:
@@ -289,8 +290,8 @@ def _partial_reason(total: int, limit: int, exact: list[tuple[Field, list[str]]]
     reason = (f"{total} matches is above the automatic limit of {limit}, so the records were not read: "
               "the saved result has every id that matched BIL's queries, but no dataset rows and no breakdowns.")
     if exact:
-        reason += (f" {_filter_text(exact)} was NOT checked, so the ids also include datasets that match it only "
-                   "as a substring (sex=Male also matches Female): they are an upper bound, not the answer. "
+        reason += (f" {_filter_text(exact)} was NOT checked against the records, so the ids may include datasets "
+                   f"with no specimen of exactly {_filter_text(exact)}: they are an upper bound, not the answer. "
                    "search_datasets with fetch_all=true gives the exact list.")
     return reason
 
@@ -395,8 +396,8 @@ async def _search(
                 f"then stay cached in this server for {ttl_min} minutes, so narrowing the search afterwards is "
                 "fast: each added filter needs only a quick id lookup, and no records are downloaded again.",
             ] + ([
-                "The sex filter is matched exactly only once the records are read, so this total still includes "
-                "datasets that match only as a substring (sex=Male also counts Female). Tell the user the number "
+                f"{_filter_text(_exact_filters(rs.norm))} is matched exactly only once the records are read, so this "
+                "total may still include datasets that BIL matched only as a substring. Tell the user the number "
                 "is an upper bound; (b) gives the exact count."
             ] if _exact_filters(rs.norm) else []),
         ), rs
