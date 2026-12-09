@@ -223,7 +223,6 @@ class ResolvedSet:
     stats: list[FilterStat]
     norm: list[tuple[Field, list[str]]]
     records: dict[str, dict] | None   # every matching record, or None if not fetched
-    verified: bool                    # EXACT_FIELDS filters (sex) were checked against the records
     notes: list[str]
     species_report: list[dict] = field(default_factory=list)
 
@@ -246,7 +245,7 @@ async def resolve_set(
     if len(ids) > client.s.stats_limit and not fetch_all:
         if exact:
             notes.append(_unchecked_note(exact))
-        return ResolvedSet(ids, stats, norm, None, False, notes, sp)
+        return ResolvedSet(ids, stats, norm, None, notes, sp)
     recs = await client.retrieve_many(ids)
     if len(recs) < len(ids):
         notes.append(f"{len(ids) - len(recs)} ids matched but could not be retrieved; they are left out.")
@@ -256,7 +255,7 @@ async def resolve_set(
         ids = [i for i in ids if _record_matches_exact(recs[i], exact)]
         if before and not ids:
             notes.append(_emptied_note(exact, before))
-    return ResolvedSet(ids, stats, norm, recs, bool(exact), notes, sp)
+    return ResolvedSet(ids, stats, norm, recs, notes, sp)
 
 
 def _filter_text(exact: list[tuple[Field, list[str]]]) -> str:
@@ -308,7 +307,7 @@ async def search(
                      "BIL matches datasets containing ANY of the words.")
     notes += _zero_hit_hints(rs.stats)
     ttl_min = round(s.cache_ttl_s / 60)
-    base = dict(total=total, verified=rs.verified, filters=rs.stats,
+    base = dict(total=total, filters=rs.stats,
                 species_report=rs.species_report, viewer_url_template=f"{s.viewer_base}?bildid={{bildid}}")
 
     if rs.records is None:

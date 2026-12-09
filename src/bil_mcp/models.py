@@ -79,8 +79,6 @@ class Breakdown(BaseModel):
 
 class SearchResult(BaseModel):
     total: int = Field(description="Number of datasets matching ALL filters")
-    verified: bool = Field(description="True if the sex filter was checked against the full records (sex is "
-                                       "matched exactly; other filters as substrings)")
     records_fetched: bool = Field(description="False when total is above the automatic limit: then there are "
                                               "no breakdowns or rows; see next_steps")
     filters: list[FilterStat] = Field(description="Per filter: how many datasets it matches on its own")
