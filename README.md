@@ -103,6 +103,21 @@ It has no authentication, so keep it on localhost.
 **Prompts**: `find_datasets(question)` and `dataset_report(bildid)`, reusable instructions the user
 can pick from the client's prompt menu.
 
+### Command line and skills
+
+The same operations run from the shell as `bil <command>` (JSON out), one command per tool:
+`bil search --filter species=mouse --filter technique=MERFISH`. See `bil --help`.
+
+`skills/` holds two agent skills built on this package:
+
+| Skill | For agents that | How it works |
+|---|---|---|
+| `skills/bil-cli` | can run shell commands | runs `bil` through `scripts/bil`, which installs the package from GitHub on first use (set `BIL_REF` to pin a branch or tag) |
+| `skills/bil-api-guide` | can only fetch URLs, or only give links | knowledge only: the BIL API's rules, request URLs, record fields, recipes |
+
+Their reference files are generated from the code: after changing fields, species, or the CLI, run
+`uv run python scripts/build_skills.py` (the tests fail until you do).
+
 ### Filters
 
 ```json
@@ -134,7 +149,7 @@ All optional, set through the `env` block of your client config:
 ## Development
 
 ```bash
-uv run pytest            # 33 offline tests: unit, MCP-protocol, stdio subprocess
+uv run pytest            # offline tests: unit, MCP-protocol, stdio subprocess, CLI, skills sync
 uv run pytest -m live    # contract tests against the real BIL API
 uv run python scripts/record_fixtures.py   # refresh the real records used offline
 ```

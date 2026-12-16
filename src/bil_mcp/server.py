@@ -31,15 +31,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
-from . import __version__
-from .client import BILAPIError, BILClient
+from . import __version__, ops
+from .client import BILClient
 from .config import Settings
-from .fields import FIELDS, UnknownFieldError
 from .files import list_files
-from .models import (AccessInfo, FieldCounts, FileListing, RelatedResult, ResultPage, SearchResult, SummaryPage,
-                     https_url_for, summarize)
+from .models import AccessInfo, FieldCounts, FileListing, RelatedResult, ResultPage, SearchResult, SummaryPage
 from .results import ResultStore, read_page
-from .search import SearchError, count_by_field, dataset_summaries, related_datasets, search
+from .search import count_by_field, dataset_summaries, related_datasets, search
 from .audit import LogToolCalls
 from .strict import RejectUnknownArguments
 from .taxonomy import Taxonomy
@@ -196,11 +194,7 @@ def _store(ctx: Context) -> ResultStore:
 
 
 def _tool_error(e: Exception) -> ToolError:
-    if isinstance(e, (SearchError, UnknownFieldError, ValueError)):
-        return ToolError(str(e))
-    if isinstance(e, BILAPIError):
-        return ToolError(f"BIL API problem: {e}")
-    return ToolError(f"Unexpected error: {type(e).__name__}: {e}")
+    return ToolError(ops.error_message(e))
 
 
 # ------------------------------------------------------------------- tools
@@ -265,19 +259,10 @@ async def get_dataset(
     Specimen, Image, Assets. A full record is large; pass `sections` when you only
     need part of it.
     """
-    if not bildid and not doi:
-        raise ToolError("Give a bildid or a doi.")
-    c = _client(ctx)
     try:
-        rec = await c.retrieve(bildid.strip()) if bildid else await c.retrieve_by_doi(doi.strip())  # type: ignore[union-attr]
+        return await ops.get_dataset(_client(ctx), bildid, doi, sections)
     except Exception as e:
         raise _tool_error(e) from e
-    if rec is None:
-        raise ToolError(f"No BIL dataset found for {bildid or doi!r}.")
-    if sections:
-        wanted = {s.lower() for s in sections}
-        rec = {k: v for k, v in rec.items() if k.lower() in wanted}
-    return rec
 
 
 @bil_tool()
@@ -359,29 +344,10 @@ async def get_access_info(
     bildid: Annotated[str, Field(description="A BIL dataset id")],
 ) -> AccessInfo:
     """How to get a dataset's files: HTTPS URL, wget command, Bridges-2 path, viewer link, license."""
-    c = _client(ctx)
     try:
-        rec = await c.retrieve(bildid.strip())
+        return await ops.access_info(_client(ctx), bildid)
     except Exception as e:
         raise _tool_error(e) from e
-    if rec is None:
-        raise ToolError(f"No BIL dataset with id {bildid!r}.")
-    ds = (rec.get("Dataset") or [{}])[0]
-    s = summarize(bildid, rec, c.s)
-    url = https_url_for(ds.get("bildirectory"), c.s)
-    return AccessInfo(
-        bildid=bildid,
-        title=s.title,
-        bildirectory=ds.get("bildirectory") or None,
-        https_url=url,
-        wget_command=f"wget -r -np -nH --cut-dirs=3 {url}" if url else None,
-        globus_note="BIL data are also available through Globus; see https://www.brainimagelibrary.org/download.html",
-        viewer_url=s.viewer_url,
-        doi=s.doi,
-        rights=s.rights,
-        dataset_size=s.dataset_size,
-        number_of_files=s.number_of_files,
-    )
 
 
 @bil_tool()
@@ -405,21 +371,9 @@ async def get_group_doi(
 ) -> dict[str, Any]:
     """Look up a BIL collection (group) DOI: creators, title, and the datasets it groups."""
     try:
-        doc = await _client(ctx).group_doi(group_id)
+        return await ops.group_doi(_client(ctx), group_id)
     except Exception as e:
         raise _tool_error(e) from e
-    if doc is None:
-        raise ToolError(f"No BIL group DOI {group_id!r}.")
-    attrs = ((doc.get("datacite") or {}).get("data") or {}).get("attributes") or {}
-    return {
-        "doi": attrs.get("doi") or doc.get("dataid"),
-        "titles": [t.get("title") for t in attrs.get("titles") or []],
-        "creators": [c.get("name") for c in attrs.get("creators") or []],
-        "publication_year": attrs.get("publicationYear"),
-        "url": attrs.get("url"),
-        "related_identifiers": attrs.get("relatedIdentifiers") or [],
-        "bil_relations": (doc.get("public") or {}).get("relatedmap") or [],
-    }
 
 
 @bil_tool()
@@ -450,10 +404,7 @@ def list_fields() -> list[dict[str, Any]]:
 
 
 def _field_catalog() -> list[dict[str, Any]]:
-    return [
-        {"key": f.key, "section": f.section, "description": f.description, "examples": list(f.examples)}
-        for f in FIELDS
-    ]
+    return ops.field_catalog()
 
 
 # --------------------------------------------------------------- resources

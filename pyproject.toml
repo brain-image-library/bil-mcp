@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 bil-mcp = "bil_mcp.server:main"
+bil = "bil_mcp.cli:main"
 
 [dependency-groups]
 dev = [
