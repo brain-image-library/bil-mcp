@@ -82,7 +82,8 @@ FIELDS: tuple[Field, ...] = (
     _F("metadata_version", "Submission", "submission", "metadata", "Metadata model version.", ("2.0",)),
     _F("sheet", "Submission", "submission", "sheet", "Submission sheet number."),
     # --- Contributors / Funders / Publication ----------------------------
-    _F("contributorname", "Contributors", "contributors", "contributorname", "Person or group name.",
+    _F("contributorname", "Contributors", "contributors", "contributorname",
+       "Person or group name. Searched in both name orders ('Zeng, Hongkui' and 'Hongkui Zeng').",
        ("Tasic, Bosiljka", "Zhuang")),
     _F("affiliation", "Contributors", "contributors", "affiliation", "Contributor affiliation.",
        ("Allen Institute", "Broad")),

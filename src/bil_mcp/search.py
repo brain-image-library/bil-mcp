@@ -109,6 +109,46 @@ async def _ids_for_filter(client: BILClient, f: Field, values: list[str],
     return union, stats
 
 
+# Filters holding person names. BIL stores a name either way round ("Zeng, Hongkui" and "Hongkui Zeng"
+# both occur, for the same person), and a substring match finds only the order typed.
+NAME_FIELDS = ("contributorname",)
+
+
+def name_orders(name: str) -> list[str]:
+    """The name as given plus the other order(s) BIL uses.
+
+    "Zeng, Hongkui" -> also "Hongkui Zeng". "Hongkui Zeng" -> also "Zeng, Hongkui".
+    With 3+ words the split between given and family name is unknown, so every split is tried:
+    "Nasmil Valera Cuevas" -> also "Cuevas, Nasmil Valera" and "Valera Cuevas, Nasmil".
+    A single word ("Zeng", "Gradinaru") is already found in either order."""
+    name = " ".join(name.split())
+    if "," in name:
+        family, given = (x.strip() for x in name.split(",", 1))
+        other = [f"{given} {family}"] if family and given else []
+    else:
+        words = name.split(" ")
+        other = [f"{' '.join(words[k:])}, {' '.join(words[:k])}" for k in range(len(words) - 1, 0, -1)]
+    return list(dict.fromkeys([name, *other]))
+
+
+def _expand_names(norm: list[tuple[Field, list[str]]]) -> tuple[list[tuple[Field, list[str]]], list[str]]:
+    """Add the other name orders to name filters; return the filters and a note per expanded value."""
+    out, notes = [], []
+    for f, vals in norm:
+        if f.key not in NAME_FIELDS:
+            out.append((f, vals))
+            continue
+        expanded = []
+        for v in vals:
+            forms = name_orders(v)
+            expanded += forms
+            if len(forms) > 1:
+                notes.append(f"{f.key}={v} was searched in both name orders, because BIL stores names either way "
+                             f"round: {' | '.join(forms)}. Each spelling's matches are in filters; tell the user.")
+        out.append((f, list(dict.fromkeys(expanded))))
+    return out, notes
+
+
 def _normalize_filters(filters: dict[str, FilterValue] | None) -> list[tuple[Field, list[str]]]:
     out = []
     for key, val in (filters or {}).items():
@@ -153,6 +193,7 @@ class Matches:
     stats: list[FilterStat]
     norm: list[tuple[Field, list[str]]]
     species_report: list[dict] = field(default_factory=list)   # one per species term
+    notes: list[str] = field(default_factory=list)              # e.g. name orders searched
 
 
 async def matching_ids(
@@ -177,8 +218,9 @@ async def matching_ids(
         outs = [await _ids_for_species(client, tax, vals) for vals in species_groups]  # these send no queries
         return Matches([], [st for o in outs for st in o[1]], norm, [r for o in outs for r in o[2]])
 
+    queried, name_notes = _expand_names(norm)
     tasks = [_ids_for_species(client, tax, vals) if f.key == "species" else _ids_for_filter(client, f, vals)
-             for f, vals in norm]
+             for f, vals in queried]
     if text and text.strip():
         text_terms = text.split() if text_mode == "all" else [text.strip()]
         tasks += [_ids_for_filter(client, _FULLTEXT, [t], escape=False) for t in text_terms]
@@ -188,7 +230,7 @@ async def matching_ids(
     reports = [rep for r in results if len(r) == 3 for rep in r[2]]
     sets = [r[0] for r in results]
     hits = set.intersection(*sets) if sets else set()
-    return Matches(sorted(hits), stats, norm, reports)
+    return Matches(sorted(hits), stats, norm, reports, name_notes)
 
 
 # A pseudo-field so full text goes through the same code path.
@@ -241,7 +283,7 @@ async def resolve_set(
     search over the same datasets needs no POSTs."""
     m = await matching_ids(client, filters, text, text_mode, tax)
     ids, stats, norm, sp = m.ids, m.stats, m.norm, m.species_report
-    notes: list[str] = [r["message"] for r in sp if not r["resolved"]]
+    notes: list[str] = [r["message"] for r in sp if not r["resolved"]] + m.notes
     exact = _exact_filters(norm)
     if len(ids) > client.s.stats_limit and not fetch_all:
         if exact:
@@ -588,7 +630,7 @@ async def count_by_field(
     else:
         m = await matching_ids(client, filters, text, tax=tax)
         ids, exact = m.ids, _exact_filters(m.norm)
-        notes += [r["message"] for r in m.species_report if not r["resolved"]]
+        notes += [r["message"] for r in m.species_report if not r["resolved"]] + m.notes
     read = ids[: max_records or client.s.stats_limit]
     truncated = len(ids) > len(read)
     recs = await client.retrieve_many(read)

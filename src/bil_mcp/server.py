@@ -143,6 +143,8 @@ How to work well with these tools:
   limit the records are not read, so the total for a sex filter is an upper bound; next_steps says so.
   A dataset matches if ANY of its specimens matches; specimen_sex on each row shows the mix
   (e.g. 'male 8 / female 4').
+- contributorname is searched in both name orders ('Zeng, Hongkui' and 'Hongkui Zeng'), because BIL
+  stores names either way round; the result's notes and filters list the spellings searched.
 - All other filters match as case-insensitive SUBSTRING: 'BICAN' finds
   'Brain Initiative Cell Atlas Network (BICAN)'.
 - BICAN datasets carry donor/tissue/section ids in Specimen.linkage; find_related_datasets

@@ -346,3 +346,36 @@ async def test_unchecked_sex_notes_name_the_value_searched(fake):
     text = " ".join(r.notes + r.next_steps)
     assert "sex=Female" in text and "upper bound" in text
     assert "Male" not in text.replace("Female", "")
+
+
+def test_name_orders():
+    from bil_mcp.search import name_orders
+    assert name_orders("Zeng, Hongkui") == ["Zeng, Hongkui", "Hongkui Zeng"]
+    assert name_orders("Hongkui  Zeng") == ["Hongkui Zeng", "Zeng, Hongkui"]
+    assert name_orders("Nasmil Valera Cuevas") == ["Nasmil Valera Cuevas", "Cuevas, Nasmil Valera",
+                                                   "Valera Cuevas, Nasmil"]
+    assert name_orders("Gradinaru") == ["Gradinaru"]
+
+
+async def test_contributor_found_in_either_name_order(client, fake):
+    # The fixtures store Xiaowei Zhuang both as "Zhuang, Xiaowei" and as "Xiaowei Zhuang".
+    one = await search(client, {"contributorname": "Xiaowei Zhuang"})
+    other = await search(client, {"contributorname": "Zhuang, Xiaowei"})
+    assert ids(one) == ids(other) and one.total == other.total
+    assert {f.filter for f in one.filters} == {"contributorname=Xiaowei Zhuang", "contributorname=Zhuang, Xiaowei"}
+    assert any("both name orders" in n for n in one.notes)
+    sent = " ".join(fake.calls)
+    assert "contributorname=Zhuang" in sent and "contributorname=Xiaowei" in sent
+
+
+async def test_single_word_name_is_not_expanded(client):
+    r = await search(client, {"contributorname": "Zhuang"})
+    assert [f.filter for f in r.filters] == ["contributorname=Zhuang"]
+    assert not any("both name orders" in n for n in r.notes)
+
+
+async def test_count_by_field_uses_both_name_orders(client):
+    one = await count_by_field(client, "technique", filters={"contributorname": "Xiaowei Zhuang"})
+    other = await count_by_field(client, "technique", filters={"contributorname": "Zhuang, Xiaowei"})
+    assert one.datasets_total == other.datasets_total
+    assert any("both name orders" in n for n in one.notes)
