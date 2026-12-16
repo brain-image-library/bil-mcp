@@ -45,3 +45,16 @@ async def test_download_server_down_fails_fast_with_hint(fake):
     await c.aclose()
     assert seen_timeouts == [15.0]
     assert "waited up to 15 s" in str(e.value) and "datacentermove.html" in str(e.value)
+
+
+async def test_truncated_listing_gives_total_and_how_to_see_more(fake):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "download.brainimagelibrary.org":
+            return httpx.Response(200, text=APACHE)
+        return fake(request)
+
+    c = BILClient(Settings(max_retries=0), transport=httpx.MockTransport(handler))
+    r = await list_files(c, "ace-ban-win", max_entries=1)
+    await c.aclose()
+    assert r.truncated and len(r.entries) == 1 and r.entries_total == 2
+    assert any("first 1 of 2 entries" in n and "max_entries=2" in n for n in r.notes)

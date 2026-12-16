@@ -26,7 +26,7 @@ class DatasetSummary(BaseModel):
     generalmodality: str | None = None
     consortium: str | None = None
     project: str | None = None
-    contributors: list[str] = Field(default=[], description="Up to 5 contributor names")
+    contributors: list[str] = Field(default=[], description="Every contributor name on the record, in record order")
     doi: str | None = None
     bildate: str | None = Field(None, description="Ingest date")
     dataset_size: str | None = Field(None, description="Raw 'dataset_size' value from BIL (units not documented)")
@@ -74,7 +74,10 @@ class Breakdown(BaseModel):
                                         "filters to narrow the search to one value")
     distinct_values: int
     missing_value: int = Field(description="Datasets with no value for this field")
-    top: list[Union[SpeciesCount, ValueCount]] = Field(description="Most common values, with the number of datasets for each")
+    top: list[Union[SpeciesCount, ValueCount]] = Field(description="Most common values, with the number of datasets for each. "
+                                                                  "Not every value: see not_shown")
+    not_shown: int = Field(default=0, description="Values left out of `top` (distinct_values minus those listed). "
+                                                  "Every value is in the saved result (read_result part='breakdowns')")
 
 
 class SearchResult(BaseModel):
@@ -129,9 +132,12 @@ class FieldCounts(BaseModel):
     field: str
     datasets_considered: int
     datasets_total: int
-    truncated: bool
+    truncated: bool = Field(description="True when only datasets_considered of datasets_total records were read")
     missing_value: int = Field(description="Datasets with no value for this field")
-    buckets: list[Union[SpeciesCount, ValueCount]]
+    distinct_values: int = Field(description="Distinct values among the datasets considered")
+    buckets: list[Union[SpeciesCount, ValueCount]] = Field(description="Most common values first. Not every value: "
+                                                                       "see not_shown")
+    not_shown: int = Field(description="Values left out of buckets (distinct_values minus those listed)")
     notes: list[str] = []
 
 
@@ -174,6 +180,7 @@ class FileListing(BaseModel):
     bildid: str
     url: str
     entries: list[FileEntry]
+    entries_total: int = Field(description="Entries in the directory; more than len(entries) when truncated")
     truncated: bool
     notes: list[str] = []
 
@@ -245,7 +252,9 @@ def summarize(bildid: str, rec: dict, s: Settings) -> DatasetSummary:
         generalmodality=ds.get("generalmodality") or None,
         consortium=sub.get("consortium") or None,
         project=sub.get("project") or None,
-        contributors=contributors[:5],
+        # All names, never a silent cut: a shortened list once made an agent conclude that a
+        # contributor was absent (benchmark q11: Hongkui Zeng was name 6+ on three MERFISH records).
+        contributors=contributors,
         doi=ds.get("doi") or sub.get("doi") or None,
         bildate=sub.get("bildate") or None,
         dataset_size=_none_str(ds.get("dataset_size")),

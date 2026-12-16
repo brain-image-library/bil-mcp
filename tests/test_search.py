@@ -159,12 +159,51 @@ async def test_summary_fields(client):
     assert s.viewer_url.endswith("bildid=rut")
 
 
+async def test_summary_lists_every_contributor(client):
+    # ace-lot-web has 15 contributor entries; the summary must show all of them, not the first few.
+    expected = list(dict.fromkeys(
+        c["contributorname"] for c in RECORDS["ace-lot-web"]["Contributors"] if c.get("contributorname")))
+    assert len(expected) > 5
+    r = await dataset_summaries(client, bildids=["ace-lot-web"])
+    assert r.datasets[0].contributors == expected
+
+
 async def test_value_counts_merge_case_variants(client):
     f = await count_by_field(client, "species", {"technique": "MERFISH"})
     mouse = next(b for b in f.buckets if getattr(b, "taxon_id", None) == "NCBI:txid10090")
     assert mouse.count == 4 and set(mouse.variants) == {"Mouse", "mouse"}
     f2 = await count_by_field(client, "species", {"technique": "MERFISH"}, case_sensitive=True)
     assert {b.value for b in f2.buckets} >= {"Mouse", "mouse"}
+
+
+# Rule (docs/ARCHITECTURE.md, D14): whatever the server shortens says so, with the full total.
+
+async def test_count_by_field_says_how_many_values_are_not_shown(client):
+    full = await count_by_field(client, "species", {"technique": "MERFISH"})
+    assert full.distinct_values >= 2 and full.not_shown == 0
+    f = await count_by_field(client, "species", {"technique": "MERFISH"}, top=1)
+    assert len(f.buckets) == 1 and f.distinct_values == full.distinct_values
+    assert f.not_shown == full.distinct_values - 1
+    assert any(f"1 most common of {full.distinct_values} values" in n for n in f.notes)
+
+
+async def test_count_by_field_says_when_records_were_not_all_read(client):
+    f = await count_by_field(client, "species", {"technique": "MERFISH"}, max_records=1)
+    assert f.truncated and f.datasets_considered == 1 and f.datasets_total == 5
+    assert any("only the 1 records read, not all 5" in n and "max_records=5" in n for n in f.notes)
+
+
+async def test_search_breakdowns_count_values_not_shown(client):
+    r = await search(client, {"technique": "MERFISH"})
+    for b in r.breakdowns:
+        assert b.not_shown == b.distinct_values - len(b.top)
+
+
+async def test_summary_page_says_there_is_more(client):
+    p1 = await dataset_summaries(client, filters={"technique": "MERFISH"}, limit=2)
+    assert any("Datasets 1-2 of 5" in n and "offset=2" in n for n in p1.notes)
+    last = await dataset_summaries(client, filters={"technique": "MERFISH"}, limit=2, offset=4)
+    assert not any("More:" in n for n in last.notes)
 
 
 async def test_related_by_donor(client):

@@ -282,8 +282,9 @@ def _newest_first(ids: list[str], recs: dict[str, dict]) -> list[str]:
 def _breakdown(recs: dict[str, dict], ids: list[str], f: Field, tax: Taxonomy,
                top: int = BREAKDOWN_TOP) -> Breakdown:
     t = _tally(recs, ids, f, tax=tax)
+    buckets = _buckets(t, top, tax)
     return Breakdown(filter_key=f.key, distinct_values=len(t.counter), missing_value=t.missing,
-                     top=_buckets(t, top, tax))
+                     top=buckets, not_shown=len(t.counter) - len(buckets))
 
 
 def _partial_reason(total: int, limit: int, exact: list[tuple[Field, list[str]]]) -> str:
@@ -462,8 +463,12 @@ async def dataset_summaries(
     limit = max(0, min(limit, 100))
     offset = max(0, offset)
     page = _newest_first(rs.ids, rs.records)[offset : offset + limit]
+    notes = list(rs.notes)
+    if offset + len(page) < len(rs.ids):
+        notes.append(f"Datasets {offset + 1}-{offset + len(page)} of {len(rs.ids)}. More: call again with "
+                     f"offset={offset + len(page)}.")
     return SummaryPage(total=len(rs.ids), offset=offset, returned=len(page), order="newest first",
-                       datasets=[make(i, rs.records[i]) for i in page], notes=rs.notes)
+                       datasets=[make(i, rs.records[i]) for i in page], notes=notes)
 
 
 def _zero_hit_hints(stats: list[FilterStat]) -> list[str]:
@@ -596,14 +601,26 @@ async def count_by_field(
         if truncated:
             notes.append(f"Only {len(read)} of {len(ids)} records were read. {_filter_text(exact)} was checked on "
                          f"those; datasets_total ({len(ids)}) is not checked and also counts substring matches.")
+    if truncated:
+        notes.append(f"Counts cover only the {len(read)} records read, not all {len(ids)} matches. Tell the user, "
+                     f"and pass max_records={len(ids)} (up to 20000) to count them all.")
     t = _tally(recs, considered, f, case_sensitive, tax or default_taxonomy())
+    buckets = _buckets(t, top, tax or default_taxonomy())
+    not_shown = len(t.counter) - len(buckets)
+    if not_shown:
+        more = (f"pass top={len(t.counter)} to list them all" if len(t.counter) <= 200
+                else "top can list at most 200; narrow the set to see the rest")
+        notes.append(f"buckets lists the {len(buckets)} most common of {len(t.counter)} values; "
+                     f"{not_shown} are not shown ({more}).")
     return FieldCounts(
         field=f.key,
         datasets_considered=len(considered),
         datasets_total=len(ids) if truncated else len(considered),
         truncated=truncated,
         missing_value=t.missing,
-        buckets=_buckets(t, top, tax or default_taxonomy()),
+        distinct_values=len(t.counter),
+        buckets=buckets,
+        not_shown=not_shown,
         notes=notes,
     )
 

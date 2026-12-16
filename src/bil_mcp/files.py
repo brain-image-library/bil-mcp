@@ -92,5 +92,9 @@ async def list_files(client: BILClient, bildid: str, subpath: str = "", max_entr
         raise ValueError(f"Download server returned HTTP {status} for {url} (restricted or embargoed data?).")
     entries = parse_index(html, url)
     notes = [] if entries else ["No entries parsed: page format may have changed, or the directory is empty."]
-    return FileListing(bildid=bildid, url=url, entries=entries[:max_entries],
-                       truncated=len(entries) > max_entries, notes=notes)
+    truncated = len(entries) > max_entries
+    if truncated:
+        notes.append(f"Showing the first {max_entries} of {len(entries)} entries. To see the rest, pass "
+                     f"max_entries={len(entries)} (up to 5000) or list a sub-directory with subpath.")
+    return FileListing(bildid=bildid, url=url, entries=entries[:max_entries], entries_total=len(entries),
+                       truncated=truncated, notes=notes)
